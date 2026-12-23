@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+fs.mkdirSync("public/data", {recursive:true})
 const read=p=>fs.readFileSync(p,'utf8')
 const write=(name,data)=>fs.writeFileSync('public/data/'+name+'.json',JSON.stringify(data))
 const raw=JSON.parse(read('questions.json'))

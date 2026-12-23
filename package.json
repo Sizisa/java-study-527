@@ -1,0 +1,30 @@
+{
+  "name": "java-notes",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "node prepare.mjs && vite",
+    "build": "node prepare.mjs && vue-tsc --noEmit && vite build && node finish.mjs",
+    "preview": "vite preview",
+    "test": "node smoke.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "idb-keyval": "^6.3.0",
+    "lucide-vue-next": "^0.511.0",
+    "vue": "^3.5.48"
+  },
+  "private": true,
+  "devDependencies": {
+    "@sparticuz/chromium": "^131.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "playwright-core": "1.49",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vue-tsc": "^2.2.12"
+  }
+}

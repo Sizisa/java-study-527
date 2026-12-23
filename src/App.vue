@@ -10,7 +10,7 @@ const key='shiti-v1', letters='ABCDEF',idx=ref<Row[]>([]),cache=new Map<number,P
 const offline=(window as any).__bank
 async function load(file:string){if(offline)return offline[file];const res=await fetch('/data/'+file+'.json');if(!res.ok)throw Error();return res.json()}
 function paper(i:number):Promise<Full[]>{if(!cache.has(i))cache.set(i,load(String(i)).catch(e=>{cache.delete(i);throw e}));return cache.get(i)!}
-const blank=()=>({records:{} as Dict<History>,dark:matchMedia('(prefers-color-scheme: dark)').matches,size:10,last:'1.1',mode:0,run:[] as string[],title:'',page:0,answers:{} as Dict<string>,end:0,result:'',version:1})
+const blank=()=>({records:{} as Dict<History>,dark:matchMedia('(prefers-color-scheme: dark)').matches,size:10,last:'1.1',mode:0,run:[] as string[],title:'',page:0,answers:{} as Dict<string>,studyAnswers:{} as Dict<string>,end:0,result:'',version:1})
 const db=reactive(blank()),ready=ref(false),err=ref(''),msg=ref(''),home=ref(true),kw=ref(''),section=ref(0),limit=ref(20),mins=ref(30),cat=ref(''),type=ref(''),filter=ref(''),randomCount=[10,20,30,50],sizes=[10,20,50],modes=['背题','练习','模拟考试']
 const active=computed(()=>db.end>0),review=computed(()=>!!db.result),clock=ref(Date.now()),left=computed(()=>Math.max(0,Math.ceil((db.end-clock.value)/1000)))
 const labels=['按套刷题','专项练习','高频考点'],kinds=['单选','多选','判断'],rowMap=computed(()=>Object.fromEntries(idx.value.map(r=>[r.id,r])))
@@ -33,7 +33,8 @@ function toast(s:string){msg.value=s;clearTimeout(timer);timer=window.setTimeout
 function persist(){const obj=JSON.parse(JSON.stringify(db));set(key,obj).catch(()=>{try{localStorage.setItem(key,JSON.stringify(obj))}catch{toast('当前环境无法保存，请导出记录')}})}
 watch(db,()=>{if(ready.value)persist()},{deep:true})
 watch(()=>db.dark,v=>document.documentElement.classList.toggle('night',v),{immediate:true})
-const pageCount=computed(()=>Math.ceil(db.run.length/db.size)),answered=computed(()=>db.run.filter(id=>db.answers[id]).length)
+const answers=computed(()=>db.mode===0?db.studyAnswers:db.answers)
+const pageCount=computed(()=>Math.ceil(db.run.length/db.size)),answered=computed(()=>db.run.filter(id=>answers.value[id]).length)
 async function display(page=0,focus=''){
  const v=++version;db.page=Math.max(0,Math.min(page,pageCount.value-1));busy.value=true;err.value=''
  const ids=db.run.slice(db.page*db.size,(db.page+1)*db.size)
@@ -64,15 +65,22 @@ function mix(exam=false){
  start(rows.slice(0,limit.value),exam?'限时模拟':'随机练习',exam?2:1)
 }
 function choose(r:Full,s:string){if(review.value)return
- const v=db.answers[r.id]||''
- db.answers[r.id]=v.includes(s)?v.replace(s,''):r.t==='多选'?[...v,s].sort().join(''):s
- if(!active.value){db.last=r.id;marked.value[r.id]=opened.value[r.id]=false}
+ const v=answers.value[r.id]||''
+ answers.value[r.id]=v.includes(s)?v.replace(s,''):r.t==='多选'?[...v,s].sort().join(''):s
+ if(active.value)return
+ db.last=r.id
+ const wrongChoice=!r.f&&[...answers.value[r.id]].some(option=>!r.k.includes(option))
+ marked.value[r.id]=opened.value[r.id]=wrongChoice
+ if(wrongChoice){
+  if(db.mode===1)mark(r)
+  else rec(r.id).seen=true
+ }
 }
-function mark(r:Full){const h=rec(r.id);h.seen=true;if(!r.f)h.ok=db.answers[r.id]===r.k;marked.value[r.id]=true}
+function mark(r:Full){const h=rec(r.id);h.seen=true;if(!r.f)h.ok=answers.value[r.id]===r.k;marked.value[r.id]=true}
 function toggle(r:Full){
  if(active.value)return
  let yes=opened.value[r.id]=!opened.value[r.id]
- if(!review.value){db.last=r.id;if(yes){rec(r.id).seen=true;if(db.mode===1&&db.answers[r.id])mark(r)}}
+ if(!review.value){db.last=r.id;if(yes){rec(r.id).seen=true;if(db.mode===1&&answers.value[r.id])mark(r)}}
 }
 const all=computed(()=>shown.value.length&&shown.value.every(r=>opened.value[r.id]))
 function expand(){let yes=!all.value;for(let r of shown.value)if(!!opened.value[r.id]!==yes)toggle(r)}
@@ -101,7 +109,10 @@ async function restore(e:Event){let input=e.target as HTMLInputElement;try{
  }catch{toast('无法识别备份文件')}finally{input.value=''}}
 async function boot(){try{idx.value=await load('index');let saved;try{saved=await get(key)}catch{}
  if(!saved)try{saved=JSON.parse(localStorage.getItem(key)||'null')}catch{}
- if(saved?.version===1&&saved.run.every((id:string)=>Object.hasOwn(rowMap.value,id)))Object.assign(db,saved)
+ if(saved?.version===1&&saved.run.every((id:string)=>Object.hasOwn(rowMap.value,id))){
+  Object.assign(db,saved)
+  if(db.mode===0&&!saved.studyAnswers){db.studyAnswers=db.answers;db.answers={}}
+ }
  ready.value=true;if(active.value)resume()
  }catch{err.value='题库索引加载失败，请刷新重试'}}
 onMounted(boot)
@@ -172,7 +183,7 @@ const letter=(i:number)=>letters[i]
 <div v-else-if="review" class="row"><b>{{db.result}}</b><button @click="start(db.run.map(id=>rowMap[id]),db.title,1)">重新练习</button></div>
 <div v-else class="switch"><button v-for="(m,i) in modes" :key="m" :class="{soft:db.mode===i}" @click="(i!==2||ask('本组共 '+db.run.length+' 题，限时 '+mins+' 分钟，开始考试？'))&&start(db.run.map(id=>rowMap[id]),db.title,i,i===2?'':db.run[db.page*db.size])">{{m}}</button></div></div>
 <div class="tools row"><select aria-label="每页题数" v-model="db.size" @change="display(0)"><option v-for="n in sizes" :value="n" :key="n">每页 {{n}} 题</option></select>
-<select aria-label="跳题" value="" @change="jump(($event.target as HTMLSelectElement).value);($event.target as HTMLSelectElement).value=''"><option value="" disabled>跳至题号</option><option v-for="(id,i) in db.run" :key="id" :value="id">{{i+1}} · {{id}} {{db.answers[id]?'✓':''}}</option></select>
+<select aria-label="跳题" value="" @change="jump(($event.target as HTMLSelectElement).value);($event.target as HTMLSelectElement).value=''"><option value="" disabled>跳至题号</option><option v-for="(id,i) in db.run" :key="id" :value="id">{{i+1}} · {{id}} {{answers[id]?'✓':''}}</option></select>
 <button v-if="!active" @click="expand">{{all?'收起本页':'展开本页'}}</button>
 <div class="row ml-auto"><button aria-label="上页" :disabled="!db.page" @click="display(db.page-1)"><ChevronLeft/></button>{{db.page+1}} / {{pageCount}}<button aria-label="下页" :disabled="db.page+1===pageCount" @click="display(db.page+1)"><ChevronRight/></button></div></div>
 <div v-if="err" class="box">{{err}}<button @click="display(db.page)">重试</button></div>
@@ -181,9 +192,9 @@ const letter=(i:number)=>letters[i]
 <div class="row meta"><b>{{r.id}}</b><span>{{r.t}}</span><span v-if="!active">{{r.c}}</span><span class="warn" v-if="r.f">待辨析 · 不计分</span>
 <button v-if="!active" class="ml-auto" aria-label="收藏题目" :class="{saved:hist(r.id).star}" @click="rec(r.id).star=!hist(r.id).star"><Bookmark :fill="hist(r.id).star?'currentColor':'none'"/></button></div>
 <h3>{{r.q}}</h3>
-<button v-for="(opt,i) in r.a" :key="i" :disabled="review" :aria-pressed="!!db.answers[r.id]?.includes(letter(i))" class="option" :class="{multi:r.t==='多选',picked:db.answers[r.id]?.includes(letter(i)),good:visible(r)&&r.k.includes(letter(i)),bad:visible(r)&&!r.f&&db.answers[r.id]?.includes(letter(i))&&!r.k.includes(letter(i))}" @click="choose(r,letter(i))"><i>{{letter(i)}}</i><span>{{opt}}</span><Check v-if="db.answers[r.id]?.includes(letter(i))" class="ml-auto"/></button>
-<div class="row actions" v-if="!active"><button class="soft" @click="toggle(r)">{{visible(r)?'收起答案':db.mode===1&&db.answers[r.id]?'核对答案':'查看答案与解析'}}<ChevronDown :class="{flip:visible(r)}"/></button>
-<small v-if="(marked[r.id]||review)&&!r.f" :class="{warn:db.answers[r.id]!==r.k}">{{!db.answers[r.id]?'未作答':db.answers[r.id]===r.k?'回答正确':'回答错误'}}</small>
+<button v-for="(opt,i) in r.a" :key="i" :disabled="review" :aria-pressed="!!answers[r.id]?.includes(letter(i))" class="option" :class="{multi:r.t==='多选',picked:answers[r.id]?.includes(letter(i)),good:visible(r)&&r.k.includes(letter(i)),bad:visible(r)&&!r.f&&answers[r.id]?.includes(letter(i))&&!r.k.includes(letter(i))}" @click="choose(r,letter(i))"><i>{{letter(i)}}</i><span>{{opt}}</span><Check v-if="answers[r.id]?.includes(letter(i))" class="ml-auto"/></button>
+<div class="row actions" v-if="!active"><button class="soft" @click="toggle(r)">{{visible(r)?'收起答案':db.mode===1&&answers[r.id]?'核对答案':'查看答案与解析'}}<ChevronDown :class="{flip:visible(r)}"/></button>
+<small v-if="(marked[r.id]||review)&&!r.f" :class="{warn:answers[r.id]!==r.k}">{{!answers[r.id]?'未作答':answers[r.id]===r.k?'回答正确':'回答错误'}}</small>
 <button class="ml-auto" aria-label="笔记" @click="edit[r.id]=!edit[r.id]"><NotebookPen/>{{hist(r.id).note?'有笔记':'笔记'}}</button>
 <button :class="{soft:hist(r.id).master}" @click="rec(r.id).master=!hist(r.id).master"><CheckCircle2/>{{hist(r.id).master?'已掌握':'标记掌握'}}</button></div>
 <textarea v-if="edit[r.id]&&!active" maxlength="5000" placeholder="写下你的理解，将自动保存…" :value="hist(r.id).note" @input="rec(r.id).note=($event.target as HTMLTextAreaElement).value"></textarea>
